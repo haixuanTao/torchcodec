@@ -111,7 +111,7 @@ def main() -> None:
     specified_decoders = set(args.decoders.split(","))
 
     # These are the PTS values we want to extract from the small video.
-    num_uniform_samples = 10
+    num_uniform_samples = 64
 
     decoders_to_run = {}
     for decoder in specified_decoders:

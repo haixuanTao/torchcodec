@@ -549,6 +549,62 @@ class TorchCodecCoreCompiled(AbstractDecoder):
         return frames
 
 
+class RustImage(AbstractDecoder):
+    def __init__(self, device="cpu", num_processes=None, video_file=None):
+        self._device = device
+        self._num_processes = num_processes or None
+        import images_rs
+        images = images_rs.read([], num_threads=num_processes)
+
+
+    def _get_avif_frames_dir(self, video_file):
+        """Convert video file path to corresponding AVIF frames directory."""
+        video_path = Path(video_file)
+        return video_path.parent / f"{video_path.stem}"
+
+    def decode_frames(self, video_file, pts_list):
+        """Load AVIF frames using ProcessPoolExecutor for true parallelism."""
+        avif_dir = self._get_avif_frames_dir(video_file)
+        avif_files = sorted(avif_dir.glob("*.avif"))
+
+        metadata = get_metadata(video_file)
+        total_frames = len(avif_files)
+        duration = metadata.duration_seconds
+
+        frame_indices = [
+            min(int((pts / duration) * total_frames), total_frames - 1)
+            for pts in pts_list
+        ]
+
+        file_paths = [avif_files[idx] for idx in frame_indices]
+        import images_rs
+        images = images_rs.read(file_paths)
+        return images
+
+    def decode_first_n_frames(self, video_file, n):
+        """Load the first n AVIF frames using ProcessPoolExecutor."""
+        avif_dir = self._get_avif_frames_dir(video_file)
+        avif_files = sorted(avif_dir.glob("*.avif"))
+        n = min(n, len(avif_files))
+
+        file_paths = [avif_files[i] for i in range(n)]
+        import images_rs
+        images = images_rs.read(file_paths)
+
+        return images
+
+    def decode_and_resize(self, video_file, pts_list, height, width, device):
+        """Load and resize AVIF frames using ProcessPoolExecutor."""
+        frames = self.decode_frames(video_file, pts_list)
+        
+        resized_frames = [
+            self.transforms_v2.functional.resize(frame.to(device), (height, width))
+            for frame in frames
+        ]
+        
+        return resized_frames
+
+
 class TorchAudioDecoder(AbstractDecoder):
     def __init__(self, stream_index: str | None = None):
         import torchaudio  # noqa: F401
@@ -856,6 +912,7 @@ decoder_registry = {
     "opencv": DecoderKind(
         "OpenCV[backend=FFMPEG]", OpenCVDecoder, {"backend": "FFMPEG"}
     ),
+    "images_rs": DecoderKind("Images-rs", RustImage),
 }
 
 
